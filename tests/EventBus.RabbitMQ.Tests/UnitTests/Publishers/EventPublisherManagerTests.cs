@@ -6,6 +6,7 @@ using EventBus.RabbitMQ.Publishers.Managers;
 using EventBus.RabbitMQ.Publishers.Models;
 using EventBus.RabbitMQ.Publishers.Options;
 using EventBus.RabbitMQ.Tests.Domain;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
@@ -333,6 +334,85 @@ public class EventPublisherManagerTests : BaseTestEntity
         Assert.That(GetCollectedEvents(), Does.Contain(publishEvent));
 
         _publisherManager.CleanCollectedEvents();
+    }
+
+    #endregion
+
+    #region DisposeAsync
+
+    [Test]
+    public async Task DisposeAsync_ThereIsNoCollectedEvent_ShouldNotBePublishedAnyItem()
+    {
+        await _publisherManager.DisposeAsync();
+
+        _publisherCollector.DidNotReceive().GetPublisherSettings(Arg.Any<IPublishEvent>());
+    }
+
+    [Test]
+    public async Task DisposeAsync_ThereAreTwoCollectedEvents_ShouldBePublishedTwoEventsAndCleanThem()
+    {
+        var firstEvent = new SimplePublishEvent();
+        var secondEvent = new SimplePublishEvent();
+        var firstChannel = SetupPublishingChannel(firstEvent, CancellationToken.None);
+        var secondChannel = SetupPublishingChannel(secondEvent, CancellationToken.None);
+        _publisherManager.Collect(firstEvent);
+        _publisherManager.Collect(secondEvent);
+
+        await _publisherManager.DisposeAsync();
+
+        foreach (var channel in new[] { firstChannel, secondChannel })
+            _ = channel.Received(1).BasicPublishAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<bool>(),
+                Arg.Is<BasicProperties>(properties => properties.DeliveryMode == DeliveryModes.Persistent),
+                Arg.Any<ReadOnlyMemory<byte>>(), Arg.Any<CancellationToken>());
+        Assert.That(GetCollectedEvents(), Is.Empty);
+    }
+
+    [Test]
+    public async Task DisposeAsync_ThenDispose_ShouldPublishTheCollectedEventOnlyOnce()
+    {
+        var publishEvent = new SimplePublishEvent();
+        var channel = SetupPublishingChannel(publishEvent, CancellationToken.None);
+        _publisherManager.Collect(publishEvent);
+
+        await _publisherManager.DisposeAsync();
+        _publisherManager.Dispose();
+
+        _ = channel.Received(1).BasicPublishAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<bool>(),
+            Arg.Any<BasicProperties>(), Arg.Any<ReadOnlyMemory<byte>>(), Arg.Any<CancellationToken>());
+    }
+
+    [Test]
+    public async Task DisposeAsync_WhenTheBrokerDoesNotAcknowledgeTheCollectedEvent_ShouldThrowAndKeepTheEventCollected()
+    {
+        var publishEvent = new SimplePublishEvent();
+        var channel = SetupPublishingChannel(publishEvent, CancellationToken.None);
+        channel.BasicPublishAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<BasicProperties>(),
+                Arg.Any<ReadOnlyMemory<byte>>(), Arg.Any<CancellationToken>())
+            .Returns(ValueTask.FromException(new PublishException(publishSequenceNumber: 1, isReturn: false)));
+        _publisherManager.Collect(publishEvent);
+
+        await Assert.ThrowsAsync<PublishException>(async () => await _publisherManager.DisposeAsync());
+
+        // The manager is not marked as disposed, so the not published event is kept and published again on the next disposing.
+        Assert.That(GetCollectedEvents(), Does.Contain(publishEvent));
+
+        _publisherManager.CleanCollectedEvents();
+    }
+
+    [Test]
+    public async Task DisposeAsync_WhenAsyncScopeEnds_ShouldPublishTheCollectedEvent()
+    {
+        var publishEvent = new SimplePublishEvent();
+        var channel = SetupPublishingChannel(publishEvent, CancellationToken.None);
+        var services = new ServiceCollection();
+        services.AddScoped<IEventPublisherManager>(_ => new EventPublisherManager(_logger, _publisherCollector));
+        await using var serviceProvider = services.BuildServiceProvider();
+
+        await using (var scope = serviceProvider.CreateAsyncScope())
+            scope.ServiceProvider.GetRequiredService<IEventPublisherManager>().Collect(publishEvent);
+
+        _ = channel.Received(1).BasicPublishAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<bool>(),
+            Arg.Any<BasicProperties>(), Arg.Any<ReadOnlyMemory<byte>>(), Arg.Any<CancellationToken>());
     }
 
     #endregion

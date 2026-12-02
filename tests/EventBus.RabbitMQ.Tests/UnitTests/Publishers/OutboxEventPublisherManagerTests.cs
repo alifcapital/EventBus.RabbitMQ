@@ -115,5 +115,14 @@ public class OutboxEventPublisherManagerTests : BaseTestEntity
         Assert.DoesNotThrow(() => _publisherManager.Dispose());
     }
 
+    [Test]
+    public async Task DisposeAsync_WhenCalled_ShouldNotCallStoreAsyncOrPublishDirectly()
+    {
+        await _publisherManager.DisposeAsync();
+
+        await _outboxEventManager.DidNotReceive().StoreAsync(Arg.Any<SimplePublishEvent>(),
+            Arg.Any<EventProviderType>(), Arg.Any<CancellationToken>());
+    }
+
     #endregion
 }

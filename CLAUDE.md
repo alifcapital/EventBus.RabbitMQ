@@ -576,7 +576,7 @@ EventBus.RabbitMQ.sln
 | Subscriber event type resolved from `BasicProperties.Type` | Falls back to `RoutingKey` if type header is absent |
 | Naming policy mismatch throws | If received `event.naming-policy-type` header differs from configured, an `EventBusException` is thrown |
 | `BasicAck` on inbox path is immediate | ACK sent after `IInboxEventManager.StoreAsync()`, not after handler execution |
-| `IEventPublisherManager` is `IDisposable` | Collected events are published on `Dispose` (end of scope) |
+| `IEventPublisherManager` is `IDisposable` and `IAsyncDisposable` | Collected events are published when the scope ends: awaited in `DisposeAsync` (async scopes, e.g. ASP.NET Core requests), blocking in `Dispose` (sync scopes) |
 | Consumers stop before services are disposed | `StartEventBusServices.StopAsync` cancels consumers and waits for in-flight events; shutdown errors are not logged as errors (see "Shutdown Sequence") |
 | Finalizers must never throw | `~EventPublisherManager` always swallows exceptions; it only skips logging them while the application is stopping |
 

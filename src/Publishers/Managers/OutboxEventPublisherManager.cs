@@ -49,6 +49,15 @@ internal class OutboxEventPublisherManager(IOutboxEventManager outboxEventManage
         GC.SuppressFinalize(this);
     }
 
+    /// <summary>
+    /// Nothing to publish here: the collected events are stored to the outbox by <see cref="IOutboxEventManager"/>.
+    /// </summary>
+    public ValueTask DisposeAsync()
+    {
+        Dispose();
+        return ValueTask.CompletedTask;
+    }
+
     private void Disposing()
     {
         if (_disposed) return;
