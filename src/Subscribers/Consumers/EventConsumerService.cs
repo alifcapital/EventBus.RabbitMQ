@@ -549,7 +549,7 @@ internal class EventConsumerService : IEventConsumerService
             using var _ = _logger.BeginScope(scopedTags);
             _logger.LogDebug("Receiving RabbitMQ event type is '{EventType}'", eventType);
 
-            var eventPayload = Encoding.UTF8.GetString(eventArgs.Body.ToArray());
+            var eventPayload = Encoding.UTF8.GetString(eventArgs.Body.Span);
 
             Dictionary<string, string> headers;
             try

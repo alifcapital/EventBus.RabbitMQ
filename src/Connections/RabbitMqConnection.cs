@@ -493,15 +493,12 @@ internal class RabbitMqConnection : IRabbitMqConnection
     private bool _disposed;
 
     /// <summary>
-    /// To close opened connection before disposing
+    /// Closes the connection and stops reconnecting. Waits first if a connect or reconnect is in progress.
     /// </summary>
+    /// <remarks>
+    /// The class has no finalizer on purpose: it would block the shared finalizer thread while waiting for a reconnect.
+    /// </remarks>
     public void Dispose()
-    {
-        Disposing();
-        GC.SuppressFinalize(this);
-    }
-
-    private void Disposing()
     {
         if (_disposed) return;
 
@@ -517,11 +514,8 @@ internal class RabbitMqConnection : IRabbitMqConnection
         {
             _connectionGate.Release();
         }
-    }
 
-    ~RabbitMqConnection()
-    {
-        Disposing();
+        GC.SuppressFinalize(this);
     }
 
     #endregion

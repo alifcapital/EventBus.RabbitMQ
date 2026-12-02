@@ -1,3 +1,4 @@
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using EventStorage.Models;
@@ -51,41 +52,12 @@ public abstract class BaseEventOptions
     private JsonSerializerOptions _jsonSerializerOptions;
 
     /// <summary>
-    /// Gets JsonSerializerOptions to use on naming police for serializing and deserializing properties of event.
-    /// It uses UnsafeRelaxedJsonEscaping to support UTF-8 characters and ignores null values.
+    /// Gets the JSON options of the event: its property naming policy, UTF-8 characters unescaped, null values ignored.
+    /// They are created once, thread-safely, and reused.
     /// </summary>
-    /// <returns>Newly created instance of <see cref="JsonSerializerOptions"/> passed the property naming policy.</returns>
     public JsonSerializerOptions GetJsonSerializer()
     {
-        if (_jsonSerializerOptions is not null)
-            return _jsonSerializerOptions;
-
-        _jsonSerializerOptions = new JsonSerializerOptions
-        {   
-            Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull
-        };
-
-        switch (PropertyNamingPolicy)
-        {
-            case NamingPolicyType.CamelCase:
-                _jsonSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.CamelCase;
-                break;
-            case NamingPolicyType.SnakeCaseLower:
-                _jsonSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower;
-                break;
-            case NamingPolicyType.SnakeCaseUpper:
-                _jsonSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseUpper;
-                break;
-            case NamingPolicyType.KebabCaseLower:
-                _jsonSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.KebabCaseLower;
-                break;
-            case NamingPolicyType.KebabCaseUpper:
-                _jsonSerializerOptions.PropertyNamingPolicy = JsonNamingPolicy.KebabCaseUpper;
-                break;
-        }
-
-        return _jsonSerializerOptions;
+        return LazyInitializer.EnsureInitialized(ref _jsonSerializerOptions, CreateJsonSerializerOptions);
     }
 
     #region Helper methods
@@ -123,6 +95,27 @@ public abstract class BaseEventOptions
         if (string.IsNullOrEmpty(settings.ExchangeName))
             throw new ArgumentNullException(settings.ExchangeName,
                 $"The {nameof(settings.ExchangeName)} is required, but it is currently null or empty for the {settings.VirtualHost} virtual host.");
+    }
+
+    /// <summary>
+    /// Creates new JSON options with the property naming policy of the event, UTF-8 characters unescaped and null values ignored.
+    /// </summary>
+    private JsonSerializerOptions CreateJsonSerializerOptions()
+    {
+        return new JsonSerializerOptions
+        {
+            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+            PropertyNamingPolicy = PropertyNamingPolicy switch
+            {
+                NamingPolicyType.CamelCase => JsonNamingPolicy.CamelCase,
+                NamingPolicyType.SnakeCaseLower => JsonNamingPolicy.SnakeCaseLower,
+                NamingPolicyType.SnakeCaseUpper => JsonNamingPolicy.SnakeCaseUpper,
+                NamingPolicyType.KebabCaseLower => JsonNamingPolicy.KebabCaseLower,
+                NamingPolicyType.KebabCaseUpper => JsonNamingPolicy.KebabCaseUpper,
+                _ => null
+            }
+        };
     }
 
     #endregion

@@ -63,10 +63,10 @@ internal class EventPublisherManager(
     /// <summary>
     /// Publish all collected events to the RabbitMQ.
     /// </summary>
-    private void PublishCollectedEvents()
+    private async Task PublishCollectedEventsAsync()
     {
         foreach (var eventToPublish in _eventsToPublish.Values)
-            PublishEventToRabbitMq(eventToPublish);
+            await PublishEventToRabbitMqAsync(eventToPublish, CancellationToken.None);
 
         CleanCollectedEvents();
     }
@@ -78,12 +78,6 @@ internal class EventPublisherManager(
     /// <summary>
     /// Publish an event to the RabbitMQ. If the RabbitMQ is not enabled, it will log a warning and return.
     /// </summary>
-    private void PublishEventToRabbitMq<TPublishEvent>(TPublishEvent publishEvent)
-        where TPublishEvent : class, IPublishEvent
-    {
-        PublishEventToRabbitMqAsync(publishEvent, CancellationToken.None).GetAwaiter().GetResult();
-    }
-
     private async Task PublishEventToRabbitMqAsync<TPublishEvent>(TPublishEvent publishEvent,
         CancellationToken cancellationToken)
         where TPublishEvent : class, IPublishEvent
@@ -136,12 +130,15 @@ internal class EventPublisherManager(
             }
 
             var jsonSerializerSetting = eventSettings.GetJsonSerializer();
-            var payload = JsonSerializer.Serialize(publishEvent, publisherType, jsonSerializerSetting);
+            var messageBody = JsonSerializer.SerializeToUtf8Bytes(publishEvent, publisherType, jsonSerializerSetting);
 
             if (activity is not null)
             {
                 if (EventBusTraceInstrumentation.ShouldAttachEventPayload)
+                {
+                    var payload = Encoding.UTF8.GetString(messageBody);
                     activity.AddEvent(new ActivityEvent($"{EventBusInvestigationTagNames.EventPayloadTag}: {payload}"));
+                }
 
                 if (EventBusTraceInstrumentation.ShouldAttachEventHeaders)
                 {
@@ -151,7 +148,6 @@ internal class EventPublisherManager(
                 }
             }
 
-            var messageBody = Encoding.UTF8.GetBytes(payload);
             properties.Headers = headers;
             await channel.BasicPublishAsync(
                 exchange: eventSettings.VirtualHostSettings.ExchangeName,
@@ -175,20 +171,38 @@ internal class EventPublisherManager(
 
     private bool _disposed;
 
+    /// <summary>
+    /// Publishes the collected events. The DI container calls it when an async scope ends, like an ASP.NET Core request.
+    /// </summary>
+    public async ValueTask DisposeAsync()
+    {
+        await DisposingAsync();
+        GC.SuppressFinalize(this);
+    }
+
+    /// <summary>
+    /// Publishes the collected events, blocking the thread until they are published.
+    /// The DI container calls it when a sync scope ends; prefer <see cref="DisposeAsync"/>.
+    /// </summary>
     public void Dispose()
     {
         Disposing();
         GC.SuppressFinalize(this);
     }
 
+    private void Disposing()
+    {
+        DisposingAsync().GetAwaiter().GetResult();
+    }
+
     /// <summary>
     /// Publish all collected events to the RabbitMQ before disposing the object.
     /// </summary>
-    private void Disposing()
+    private async Task DisposingAsync()
     {
         if (_disposed) return;
 
-        PublishCollectedEvents();
+        await PublishCollectedEventsAsync();
 
         _disposed = true;
     }

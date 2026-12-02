@@ -4,8 +4,9 @@ namespace EventBus.RabbitMQ.Publishers.Managers;
 
 /// <summary>
 /// This interface will provide the ability to publish an event to the event bus.
+/// Collected events are published when it is disposed, at the end of the scope.
 /// </summary>
-public interface IEventPublisherManager : IDisposable
+public interface IEventPublisherManager : IDisposable, IAsyncDisposable
 {
     /// <summary>
     /// Publishing an event to event bus. If the Outbox functionality is enabled,

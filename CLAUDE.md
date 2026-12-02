@@ -6,8 +6,8 @@
 |---|---|
 | **Package ID** | `AlifCapital.EventBus.RabbitMQ` |
 | **Assembly** | `AlifCapital.EventBus.RabbitMQ` |
-| **Version** | `10.0.23` |
-| **Framework** | `.NET 10.0` |
+| **Version** | `11.0.0` |
+| **Framework** | `.NET 11.0` |
 | **Repository** | `github.com/alifcapital/EventBus.RabbitMQ` (private) |
 | **Company** | Alif Capital |
 
@@ -19,7 +19,7 @@ A .NET library that provides **RabbitMQ transport** for publishing and subscribi
 
 ## Dependency on EventStorage
 
-This library directly depends on `AlifCapital.EventStorage` (`10.1.5`). It is **not a standalone library** — it delegates all persistence, retry, and idempotency logic to EventStorage.
+This library directly depends on `AlifCapital.EventStorage` (`11.0.1`). It is **not a standalone library** — it delegates all persistence, retry, and idempotency logic to EventStorage.
 
 ### EventStorage interfaces consumed by this library
 
@@ -46,10 +46,10 @@ This library directly depends on `AlifCapital.EventStorage` (`10.1.5`). It is **
 
 | Package | Version | Role |
 |---|---|---|
-| `AlifCapital.EventStorage` | `10.1.5` | Inbox/Outbox persistence and retry |
-| `RabbitMQ.Client` | `7.2.1` | AMQP transport layer |
-| `Polly` | `8.6.6` | Resilient connection retry on startup |
-| `Microsoft.Extensions.*` | `10.0.7` | DI, hosting, configuration |
+| `AlifCapital.EventStorage` | `11.0.1` | Inbox/Outbox persistence and retry |
+| `RabbitMQ.Client` | `7.3.0` | AMQP transport layer |
+| `Polly` | `8.9.1` | Resilient connection retry on startup |
+| `Microsoft.Extensions.*` | `11.0.0` | DI, hosting, configuration |
 
 ---
 
@@ -404,7 +404,7 @@ Enable in config:
 
 Both flags must be `true`. If `UseInbox: true` but `Inbox.IsEnabled: false`, the application throws `EventBusException` at startup.
 
-### Retry and processing of Inbox / Outbox events (EventStorage `10.1.x`)
+### Retry and processing of Inbox / Outbox events (Starting EventStorage `10.1.x`)
 
 Retries are handled by EventStorage, configured per `InboxAndOutbox.Inbox` / `InboxAndOutbox.Outbox`:
 
@@ -416,7 +416,7 @@ Retries are handled by EventStorage, configured per `InboxAndOutbox.Inbox` / `In
 | `TryAfterMinutesIfEventNotFound` | `60` | Minutes added when no `IEventSubscriber<T>` / publisher is configured for the event |
 | `SecondsToWaitForFetchedEventsToBeProcessed` | `600` | How long a fetched batch stays `Processing` (stored in `try_after_at`) before other instances may fetch it again. Counted from the batch fetch time, so it must exceed the time to process a whole batch (`MaxEventsToFetch` / `MaxConcurrency` rounds); too short → an event may be processed twice |
 
-### Managing Inbox / Outbox events (EventStorage `10.1.x`)
+### Managing Inbox / Outbox events (Starting EventStorage `10.1.x`)
 
 `AddEventStore` (called by `AddRabbitMqEventBus`) registers two scoped services with the same `IEventsManagementService` API:
 `IInboxEventsService` and `IOutboxEventsService`. They are for an admin UI — the library adds **no endpoints and no authorization**.
@@ -576,7 +576,7 @@ EventBus.RabbitMQ.sln
 | Subscriber event type resolved from `BasicProperties.Type` | Falls back to `RoutingKey` if type header is absent |
 | Naming policy mismatch throws | If received `event.naming-policy-type` header differs from configured, an `EventBusException` is thrown |
 | `BasicAck` on inbox path is immediate | ACK sent after `IInboxEventManager.StoreAsync()`, not after handler execution |
-| `IEventPublisherManager` is `IDisposable` | Collected events are published on `Dispose` (end of scope) |
+| `IEventPublisherManager` is `IDisposable` and `IAsyncDisposable` | Collected events are published when the scope ends: awaited in `DisposeAsync` (async scopes, e.g. ASP.NET Core requests), blocking in `Dispose` (sync scopes) |
 | Consumers stop before services are disposed | `StartEventBusServices.StopAsync` cancels consumers and waits for in-flight events; shutdown errors are not logged as errors (see "Shutdown Sequence") |
 | Finalizers must never throw | `~EventPublisherManager` always swallows exceptions; it only skips logging them while the application is stopping |
 
