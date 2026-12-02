@@ -130,12 +130,15 @@ internal class EventPublisherManager(
             }
 
             var jsonSerializerSetting = eventSettings.GetJsonSerializer();
-            var payload = JsonSerializer.Serialize(publishEvent, publisherType, jsonSerializerSetting);
+            var messageBody = JsonSerializer.SerializeToUtf8Bytes(publishEvent, publisherType, jsonSerializerSetting);
 
             if (activity is not null)
             {
                 if (EventBusTraceInstrumentation.ShouldAttachEventPayload)
+                {
+                    var payload = Encoding.UTF8.GetString(messageBody);
                     activity.AddEvent(new ActivityEvent($"{EventBusInvestigationTagNames.EventPayloadTag}: {payload}"));
+                }
 
                 if (EventBusTraceInstrumentation.ShouldAttachEventHeaders)
                 {
@@ -145,7 +148,6 @@ internal class EventPublisherManager(
                 }
             }
 
-            var messageBody = Encoding.UTF8.GetBytes(payload);
             properties.Headers = headers;
             await channel.BasicPublishAsync(
                 exchange: eventSettings.VirtualHostSettings.ExchangeName,

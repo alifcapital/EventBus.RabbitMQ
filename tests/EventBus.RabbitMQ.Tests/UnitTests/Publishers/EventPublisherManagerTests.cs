@@ -1,11 +1,14 @@
 using System.Collections.Concurrent;
 using System.Reflection;
+using System.Text;
+using System.Text.Json;
 using EventBus.RabbitMQ.Configurations;
 using EventBus.RabbitMQ.Exceptions;
 using EventBus.RabbitMQ.Publishers.Managers;
 using EventBus.RabbitMQ.Publishers.Models;
 using EventBus.RabbitMQ.Publishers.Options;
 using EventBus.RabbitMQ.Tests.Domain;
+using EventStorage.Models;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -40,6 +43,32 @@ public class EventPublisherManagerTests : BaseTestEntity
     #endregion
 
     #region PublishAsync
+
+    [Test]
+    public async Task PublishAsync_PublishingOneEvent_ShouldPublishTheEventAsUtf8JsonWithItsNamingPolicy()
+    {
+        var publishEvent = new SimplePublishEvent { Name = "Привет", Type = "test" };
+        var eventSettings = CreateEventSettings(publishEvent);
+        eventSettings.PropertyNamingPolicy = NamingPolicyType.SnakeCaseLower;
+        _publisherCollector.GetPublisherSettings(publishEvent).Returns(eventSettings);
+        var channel = Substitute.For<IChannel>();
+        _publisherCollector.CreateRabbitMqChannelAsync(eventSettings, CancellationToken.None)
+            .Returns(Task.FromResult(channel));
+        string publishedBody = null;
+        channel.BasicPublishAsync(Arg.Any<string>(), Arg.Any<string>(), Arg.Any<bool>(), Arg.Any<BasicProperties>(),
+                Arg.Do<ReadOnlyMemory<byte>>(body => publishedBody = Encoding.UTF8.GetString(body.Span)),
+                Arg.Any<CancellationToken>())
+            .Returns(ValueTask.CompletedTask);
+
+        await _publisherManager.PublishAsync(publishEvent, CancellationToken.None);
+
+        var expectedBody = JsonSerializer.Serialize(publishEvent, eventSettings.GetJsonSerializer());
+        using (Assert.EnterMultipleScope())
+        {
+            Assert.That(publishedBody, Is.EqualTo(expectedBody));
+            Assert.That(publishedBody, Does.Contain("\"name\":\"Привет\""));
+        }
+    }
 
     [Test]
     public async Task PublishAsync_PublishingOneEvent_ShouldBePublishedOneEvent()
