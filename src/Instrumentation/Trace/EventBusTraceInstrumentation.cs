@@ -7,6 +7,8 @@ namespace EventBus.RabbitMQ.Instrumentation.Trace;
 /// </summary>
 public class EventBusTraceInstrumentation
 {
+    #region Constants
+    
     /// <summary>
     /// The instrumentation name
     /// </summary>
@@ -16,6 +18,13 @@ public class EventBusTraceInstrumentation
     /// The key to add/read the id of activity (parent trace and span) to/from the publishing/received events.
     /// </summary>
     public const string TraceParentIdKey = "TraceParentId";
+    
+    /// <summary>
+    /// The tag to add the span/category type of event to a trace
+    /// </summary>
+    private const string SpanTypeValue = "RabbitMQ";
+
+    #endregion
     
     /// <summary>
     /// Option to enable or disable adding a payload of event to a trace.
@@ -39,15 +48,15 @@ public class EventBusTraceInstrumentation
     /// <param name="name">Name of new activity</param>
     /// <param name="kind">Type of new activity. The default is <see cref="ActivityKind.Internal"/></param>
     /// <param name="traceParentId">The id of activity (parent trace and span) to assign. Example: "{version}-{trace-id}-{parent-span-id}-{trace-flags}"</param>
-    /// <returns>Newly created an open telemetry activity</returns>
-    public static Activity StartActivity(string name, ActivityKind kind = ActivityKind.Internal, string traceParentId = null)
+    /// <param name="tags">The optional tags list to initialize the creating activity object with.</param>
+    /// <returns>Newly created an OpenTelemetry activity</returns>
+    public static Activity StartActivity(string name, ActivityKind kind = ActivityKind.Internal, string traceParentId = null, IEnumerable<KeyValuePair<string, object>> tags = null)
     {
         ActivityContext.TryParse(traceParentId, null, out var parentContext);
-        var activity = ActivitySource.StartActivity(name, kind, parentContext);
+        var activity = ActivitySource.StartActivity(name, kind, parentContext, tags);
         if (activity == null) return null;
         
-        const string spanType = "RabbitMQ";
-        activity.AddTag(EventBusInvestigationTagNames.TraceMessagingTagName, spanType);
+        activity.AddTag(EventBusInvestigationTagNames.TraceMessagingTagName, SpanTypeValue);
 
         return activity;
     }
