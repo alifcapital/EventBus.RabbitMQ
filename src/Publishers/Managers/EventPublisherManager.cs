@@ -90,17 +90,19 @@ internal class EventPublisherManager(
             return;
         }
 
-        var eventTypeName = publishEvent.GetType().Name;
+        var publisherType = publishEvent.GetType();
+        var eventTypeName = publisherType.Name;
+        Activity activity = null;
+        byte[] messageBody = null;
         try
         {
-            var publisherType = publishEvent.GetType();
             var eventSettings = eventPublisherCollector.GetPublisherSettings(publishEvent);
             eventTypeName = eventSettings.EventTypeName;
 
             logger.LogDebug("MQ: Publishing event '{EventName}' (ID: {EventId})", eventTypeName, publishEvent.EventId);
 
             var traceParentId = Activity.Current?.Id;
-            using var activity = EventBusTraceInstrumentation.StartActivity(
+            activity = EventBusTraceInstrumentation.StartActivity(
                 $"MQ: Publishing event '{eventTypeName}' (ID: {publishEvent.EventId})", ActivityKind.Producer,
                 traceParentId);
 
@@ -131,7 +133,7 @@ internal class EventPublisherManager(
             }
 
             var jsonSerializerSetting = eventSettings.GetJsonSerializer();
-            var messageBody = JsonSerializer.SerializeToUtf8Bytes(publishEvent, publisherType, jsonSerializerSetting);
+            messageBody = JsonSerializer.SerializeToUtf8Bytes(publishEvent, publisherType, jsonSerializerSetting);
 
             if (activity is not null)
             {
@@ -160,8 +162,16 @@ internal class EventPublisherManager(
         }
         catch (Exception ex) when (ex is not OperationCanceledException && !IsApplicationStopping)
         {
+            EventBusTraceInstrumentation.AttachErrorWithEventData(activity, ex, () => messageBody is not null
+                ? Encoding.UTF8.GetString(messageBody)
+                // The error occurred before serializing the event with the configured settings.
+                : JsonSerializer.Serialize(publishEvent, publisherType));
             logger.LogError(ex, "Error while publishing RabbitMQ event '{EventName}'.", eventTypeName);
             throw;
+        }
+        finally
+        {
+            activity?.Dispose();
         }
     }
 

@@ -482,6 +482,7 @@ builder.Services.AddOpenTelemetry()
 **Span tag:** `messaging.system = "RabbitMQ"`
 **Trace tags:** `event.received-id`, `event.received-type`, `event.received-routing-key`
 **Trace context:** `TraceParentId` propagated in AMQP message headers for cross-service correlation
+**On unexpected errors** (publishing or receiving, not cancellation/shutdown): `EventBusTraceInstrumentation.AttachErrorWithEventData` marks the activity `Error`, records the exception and attaches the event payload (and, when receiving, the headers) **even if `shouldAttachEventPayload` / `shouldAttachEventHeaders` is `false`** (falls back to `Activity.Current` when the event's activity was not created yet). Payload and headers are never written to the error logs, only to the trace
 
 ### Logging
 

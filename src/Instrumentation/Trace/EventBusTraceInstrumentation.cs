@@ -1,4 +1,5 @@
 ﻿using System.Diagnostics;
+using InMemoryMessaging.Extensions;
 
 namespace EventBus.RabbitMQ.Instrumentation.Trace;
 
@@ -59,5 +60,56 @@ public class EventBusTraceInstrumentation
         activity.AddTag(EventBusInvestigationTagNames.TraceMessagingTagName, SpanTypeValue);
 
         return activity;
+    }
+
+    /// <summary>
+    /// Marks the activity as failed and attaches the event payload and headers to it, even if <see cref="ShouldAttachEventPayload"/>
+    /// or <see cref="ShouldAttachEventHeaders"/> is disabled, so that the failed event can be investigated.
+    /// If the activity is null, the current activity is used.
+    /// </summary>
+    /// <param name="activity">The activity of the publishing/receiving event. If null, <see cref="Activity.Current"/> is used.</param>
+    /// <param name="exception">The occurred error.</param>
+    /// <param name="getEventPayload">The function to get the payload of event. It may return null if the payload is not available.</param>
+    /// <param name="getEventHeaders">The optional function to get the headers of event as JSON. It may return null if the headers are not available.</param>
+    internal static void AttachErrorWithEventData(Activity activity, Exception exception, Func<string> getEventPayload,
+        Func<string> getEventHeaders = null)
+    {
+        activity ??= Activity.Current;
+        if (activity is null) return;
+
+        // Attaching the error details to the trace must never hide the original error.
+        try
+        {
+            activity.SetStatus(ActivityStatusCode.Error, exception.Message);
+            activity.AddException(exception);
+        }
+        catch
+        {
+            // ignored
+        }
+
+        // The payload and headers are already attached while publishing/receiving the event if the options are enabled.
+        var isEventActivity = activity.Source == ActivitySource;
+        if (!(ShouldAttachEventPayload && isEventActivity))
+            TryAttach(EventBusInvestigationTagNames.EventPayloadTag, getEventPayload);
+
+        if (getEventHeaders is not null && !(ShouldAttachEventHeaders && isEventActivity))
+            TryAttach(EventBusInvestigationTagNames.EventHeadersTag, getEventHeaders);
+
+        return;
+
+        void TryAttach(string key, Func<string> getValue)
+        {
+            try
+            {
+                var value = getValue();
+                if (value is not null)
+                    activity.AddEvent(key, value);
+            }
+            catch
+            {
+                // ignored
+            }
+        }
     }
 }

@@ -530,6 +530,9 @@ internal class EventConsumerService : IEventConsumerService
         var eventType = eventArgs.BasicProperties.Type ?? eventArgs.RoutingKey;
         // Increment the handling events counter.
         Interlocked.Increment(ref _handlingEventsCount);
+        Activity activity = null;
+        string eventPayload = null;
+        string eventHeadersAsJson = null;
         try
         {
             if (_isStopping)
@@ -550,7 +553,7 @@ internal class EventConsumerService : IEventConsumerService
             using var _ = _logger.BeginScope(scopedTags);
             _logger.LogDebug("Receiving RabbitMQ event type is '{EventType}'", eventType);
 
-            var eventPayload = Encoding.UTF8.GetString(eventArgs.Body.Span);
+            eventPayload = Encoding.UTF8.GetString(eventArgs.Body.Span);
 
             Dictionary<string, string> headers;
             try
@@ -559,25 +562,23 @@ internal class EventConsumerService : IEventConsumerService
             }
             catch (Exception e)
             {
-                var eventPayloadData = $"{EventBusInvestigationTagNames.EventPayloadTag}: {eventPayload}";
-                var eventHeadersData =
-                    $"{EventBusInvestigationTagNames.EventHeadersTag}: {SerializeData(eventArgs.BasicProperties.Headers)}";
-                _logger.LogError(e,
-                    "Error while reading the headers of event '{EventType}'. The payload: '{EventPayload}' and headers is '{EventHeaders}'.",
-                    eventType, eventPayloadData, eventHeadersData);
+                // The payload and headers are attached to the trace, not to the log.
+                EventBusTraceInstrumentation.AttachErrorWithEventData(null, e, () => eventPayload,
+                    () => SerializeData(eventArgs.BasicProperties.Headers));
+                _logger.LogError(e, "Error while reading the headers of event '{EventType}'.", eventType);
 
                 return;
             }
 
             headers.TryGetValue(EventBusTraceInstrumentation.TraceParentIdKey, out var traceParentId);
 
-            using var activity = EventBusTraceInstrumentation.StartActivity($"MQ: Received event '{eventType}'",
+            activity = EventBusTraceInstrumentation.StartActivity($"MQ: Received event '{eventType}'",
                 ActivityKind.Consumer, traceParentId, scopedTags);
 
             if (EventBusTraceInstrumentation.ShouldAttachEventPayload)
                 activity?.AddEvent(EventBusInvestigationTagNames.EventPayloadTag, eventPayload);
 
-            var eventHeadersAsJson = SerializeData(headers);
+            eventHeadersAsJson = SerializeData(headers);
             if (EventBusTraceInstrumentation.ShouldAttachEventHeaders)
                 activity?.AddEvent(EventBusInvestigationTagNames.EventHeadersTag, eventHeadersAsJson);
 
@@ -631,6 +632,9 @@ internal class EventConsumerService : IEventConsumerService
         }
         catch (Exception ex)
         {
+            EventBusTraceInstrumentation.AttachErrorWithEventData(activity, ex,
+                () => eventPayload ?? Encoding.UTF8.GetString(eventArgs.Body.Span),
+                () => eventHeadersAsJson ?? SerializeData(eventArgs.BasicProperties.Headers));
             var innerMessage = ex is EventBusException ? ex.Message : null;
             _logger.LogError(ex,
                 "Error while receiving '{EventType}' event with the '{RoutingKey}' routing key and '{EventId}' event id. {InnerMessage}",
@@ -638,6 +642,7 @@ internal class EventConsumerService : IEventConsumerService
         }
         finally
         {
+            activity?.Dispose();
             // Decrement the handling events counter.
             Interlocked.Decrement(ref _handlingEventsCount);
         }
