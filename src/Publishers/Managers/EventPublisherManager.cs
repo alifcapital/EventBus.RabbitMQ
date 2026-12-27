@@ -9,6 +9,7 @@ using EventStorage.Instrumentation;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using RabbitMQ.Client;
+using InMemoryMessaging.Extensions;
 
 namespace EventBus.RabbitMQ.Publishers.Managers;
 
@@ -137,14 +138,13 @@ internal class EventPublisherManager(
                 if (EventBusTraceInstrumentation.ShouldAttachEventPayload)
                 {
                     var payload = Encoding.UTF8.GetString(messageBody);
-                    activity.AddEvent(new ActivityEvent($"{EventBusInvestigationTagNames.EventPayloadTag}: {payload}"));
+                    activity.AddEvent(EventBusInvestigationTagNames.EventPayloadTag, payload);
                 }
 
                 if (EventBusTraceInstrumentation.ShouldAttachEventHeaders)
                 {
                     var headersAsJson = JsonSerializer.Serialize(headers);
-                    activity.AddEvent(
-                        new ActivityEvent($"{EventBusInvestigationTagNames.EventHeadersTag}: {headersAsJson}"));
+                    activity.AddEvent(EventBusInvestigationTagNames.EventHeadersTag, headersAsJson);
                 }
             }
 

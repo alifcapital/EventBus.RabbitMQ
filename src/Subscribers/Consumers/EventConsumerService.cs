@@ -17,6 +17,7 @@ using Microsoft.Extensions.Logging;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
 using RabbitMQ.Client.Exceptions;
+using InMemoryMessaging.Extensions;
 
 namespace EventBus.RabbitMQ.Subscribers.Consumers;
 
@@ -571,17 +572,14 @@ internal class EventConsumerService : IEventConsumerService
             headers.TryGetValue(EventBusTraceInstrumentation.TraceParentIdKey, out var traceParentId);
 
             using var activity = EventBusTraceInstrumentation.StartActivity($"MQ: Received event '{eventType}'",
-                ActivityKind.Consumer, traceParentId);
-            activity?.AddTags(scopedTags);
+                ActivityKind.Consumer, traceParentId, scopedTags);
 
             if (EventBusTraceInstrumentation.ShouldAttachEventPayload)
-                activity?.AddEvent(
-                    new ActivityEvent($"{EventBusInvestigationTagNames.EventPayloadTag}: {eventPayload}"));
+                activity?.AddEvent(EventBusInvestigationTagNames.EventPayloadTag, eventPayload);
 
             var eventHeadersAsJson = SerializeData(headers);
             if (EventBusTraceInstrumentation.ShouldAttachEventHeaders)
-                activity?.AddEvent(
-                    new ActivityEvent($"{EventBusInvestigationTagNames.EventHeadersTag}: {eventHeadersAsJson}"));
+                activity?.AddEvent(EventBusInvestigationTagNames.EventHeadersTag, eventHeadersAsJson);
 
             if (_subscribers.TryGetValue(eventType,
                     out var subscribersInformation))
